@@ -7,3 +7,4 @@
 .piePerfil{display:flex;justify-content:space-between;gap:12px;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
 .piePerfil b{color:var(--green)}
 #cards button[aria-pressed=true]{outline:2px solid var(--green)}
+#detalle h3{margin:1.2em 0 .45em}#detalle details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer}.doc section.soportes{grid-template-columns:1fr 2fr;margin-top:10px}.soportes input{width:100%}@media(max-width:650px){.doc section.soportes{grid-template-columns:1fr}}
