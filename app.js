@@ -93,7 +93,52 @@ function detail(r){
  $("detalle").innerHTML='<div class="scroll"><table><thead><tr><th>Requisito</th><th>Aviso desde</th><th>Vencimiento</th><th>Estado de fecha</th><th>Soporte documental</th></tr></thead><tbody>'+r.documentos.map(d=>'<tr><td>'+safe(exigencia[r.tipo][d.nombre]||d.nombre)+(issue(d)?'<br><small class="note">Revisar fecha de origen</small>':'')+'</td><td>'+safe(display(d.aviso))+'</td><td>'+safe(display(d.vence))+'</td><td>'+tag(status(d))+'</td><td>'+textoSoporte(d,r.tipo)+'</td></tr>').join('')+'</tbody></table></div><h3>Listas de referencia</h3>'+listaReferencia(r.tipo);
  if(!$("ficha").open)$("ficha").showModal();
 }
-$("cerrar").onclick=()=>$("ficha").close();$("imprimir").onclick=()=>window.print();
+function informeImprimible(r){
+ const hoy=day();
+ const vehiculo=r.tipo==="vehiculo";
+ const titulo=vehiculo?"Ficha de vehículo":"Ficha de conductor";
+ const total=r.documentos.length;
+ const alertas=r.documentos.filter(d=>status(d,hoy)<=4||faltaSoporte(d)).length;
+ const filas=r.documentos.map(d=>{
+  const estado=status(d,hoy);
+  const nota=issue(d)?'<small>Revisar fecha de origen</small>':'';
+  return '<tr><td class="requisito">'+safe(exigencia[r.tipo][d.nombre]||d.nombre)+nota+'</td><td>'+safe(display(d.aviso))+'</td><td>'+safe(display(d.vence))+'</td><td><span class="estado e'+estado+'">'+states[estado]+'</span></td><td>'+ (textoSoporte(d,r.tipo)||'—')+'</td></tr>';
+ }).join("");
+ return `<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${safe(titulo)} · ${safe(r.nombre)} · Agrotrans</title>
+ <style>
+ @page{size:auto;margin:14mm 12mm}*{box-sizing:border-box}body{max-width:940px;margin:24px auto;padding:0 16px;color:#172e29;font:10pt/1.38 Arial,sans-serif}
+ nav{display:flex;justify-content:flex-end;gap:10px;margin-bottom:20px}button{cursor:pointer;padding:9px 16px;background:#18483c;color:#fff;border:0;border-radius:6px}
+ article{border-top:4px solid #245747;padding-top:12px}header{border-bottom:1px solid #b6c5bc;padding-bottom:12px;margin-bottom:12px}
+ .marca{font-weight:bold;letter-spacing:.12em}.fecha{float:right}.tipo{margin:16px 0 0;font-size:10pt}h1{font-size:22pt;line-height:1.12;margin:3px 0 10px;overflow-wrap:anywhere}.datos{margin:4px 0}.resumen{margin:8px 0 12px;font-size:11pt}
+ table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:9pt}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}
+ td,th{text-align:left;vertical-align:top;padding:6px;border-bottom:1px solid #c6d2cb;overflow-wrap:anywhere}
+ th{font-size:8.5pt;background:#edf2ef;border-top:1px solid #9aac9f}.identidad{background:white;border:0;padding:5px 0 7px;color:#344f44}.requisito{font-weight:600}
+ small{display:block;font-weight:400}.estado{font-weight:bold}.e0,.e1{color:#882f25}.e2,.e3,.e4{color:#775015}
+ @media print{nav{display:none}body{margin:0;padding:0;max-width:none}article{border-top-width:2px}thead th{break-inside:avoid}}
+ </style></head><body><nav><button type="button" id="papel">Imprimir o guardar PDF</button></nav><article><header>
+ <span class="marca">AGROTRANS</span><span class="fecha">Fecha del informe · ${display(hoy)}</span>
+ <p class="tipo">${titulo}</p><h1>${safe(r.nombre)}</h1>
+ <p class="datos"><b>${vehiculo?"Placa enganchada":"Cédula"}</b> · ${safe(r.referencia||"Sin dato")} &nbsp; | &nbsp; <b>${vehiculo?"Tipo de vehículo":"Categoría de licencia"}</b> · ${safe(r.clase||"Sin dato")}</p>
+ <p class="datos"><b>Directorio</b> · ${r.retirado?"Retirado":"Activo"}</p></header>
+ <p class="resumen"><b>${total} requisitos</b> · ${alertas} con alerta</p>
+ <table><colgroup><col style="width:32%"><col style="width:14%"><col style="width:15%"><col style="width:16%"><col style="width:23%"></colgroup><thead>
+ <tr><th colspan="5" class="identidad">${vehiculo?"Placa":"Conductor"} · ${safe(r.nombre)}</th></tr>
+ <tr><th>Requisito</th><th>Aviso desde</th><th>Vencimiento</th><th>Estado de fecha</th><th>Soporte y observación</th></tr></thead><tbody>${filas}</tbody></table></article></body></html>`;
+}
+function imprimirFicha(){
+ if(!selected)return;
+ const vista=window.open("","_blank");
+ if(!vista){window.alert("Permite abrir la vista de impresión en tu navegador y vuelve a pulsar Imprimir ficha.");return;}
+ vista.opener=null;
+ vista.document.open();
+ vista.document.write(informeImprimible(selected));
+ vista.document.close();
+ vista.document.getElementById("papel").onclick=()=>vista.print();
+ vista.focus();
+ vista.print();
+}
+
+$("cerrar").onclick=()=>$("ficha").close();$("imprimir").onclick=imprimirFicha;
 $("whatsapp").onclick=()=>{const lines=selected.documentos.filter(d=>status(d)<=4||faltaSoporte(d)).map(d=>[d.nombre,...(status(d)<=4?[states[status(d)],display(d.vence)]:[]),...(faltaSoporte(d)?["Soporte: "+d.soporte]:[])].join(" · "));window.open("https://wa.me/?text="+encodeURIComponent(["Agrotrans | "+selected.nombre,display(day()),...lines.length?lines:["Sin alertas."]].join("\n")),"_blank","noopener,noreferrer");};
 function buildDocs(){
  const t=fields.tipo.value;
