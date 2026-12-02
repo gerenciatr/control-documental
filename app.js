@@ -1,0 +1,104 @@
+"use strict";
+const $=id=>document.getElementById(id);
+const states=["Vencido","Vence hoy","Por vencer","Pendiente","Por revisar","Vigente","No aplica","Sin dato"];
+const normal=s=>String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const day=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+const iso=s=>/^\d{4}-\d{2}-\d{2}$/.test(s);
+const display=s=>iso(s)?s.split("-").reverse().join("/"):(s||"—");
+const na=s=>["na","n/a","no aplica"].includes(normal(s));
+function status(d,today=day()){
+ if(iso(d.vence)){
+  if(d.vence<today)return 0;
+  if(d.vence===today)return 1;
+  if(d.aviso&&(!iso(d.aviso)||d.aviso>d.vence))return 4;
+  return d.aviso&&d.aviso<=today?2:5;
+ }
+ if(!d.vence)return d.aviso?4:7;
+ if(na(d.vence))return !d.aviso||na(d.aviso)?6:4;
+ return normal(d.vence)==="pendiente"?3:4;
+}
+function issue(d){
+ return [d.aviso,d.vence].some(s=>s&&!iso(s)&&!na(s)&&normal(s)!=="pendiente") || (iso(d.aviso)&&iso(d.vence)&&d.aviso>d.vence);
+}
+let session=null, rows=[],selected=null,editing=null,page=0;
+const perPage=30, form=$("formEdit"), fields=form.elements;
+function signout(){session=null;rows=[];selected=null;editing=null;$("lista").replaceChildren();$("detalle").replaceChildren();$("campos").replaceChildren();$("info").textContent="";$("nombreFicha").textContent="";for(const id of ["editor","ficha"])$(id).close();$("panel").hidden=$("salir").hidden=true;$("acceso").hidden=false;$("mensaje").textContent="";}
+async function api(path,options={}){
+ const response=await fetch(config.url.replace(/\/$/,"")+path,{...options,headers:{apikey:config.key,...(session?{Authorization:"Bearer "+session.access_token}:{}),"Content-Type":"application/json",...options.headers}});
+ if(response.status===401&&session){signout();throw Error("La sesión terminó. Vuelve a ingresar.");}
+ if(!response.ok){if(response.status===409)throw Error("Ya existe esa placa.");throw Error(path.startsWith("/auth")?"Revisa tu correo y contraseña.":"Supabase rechazó la operación. Verifica la conexión y los permisos.");}
+ return response.status===204?null:response.json();
+}
+async function load(){
+ let all=[];
+ for(let offset=0;;offset+=200){const batch=await api("/rest/v1/agro_fichas?select=*&order=id&limit=200&offset="+offset);all=all.concat(batch);if(batch.length<200)break;}
+ rows=all;render();
+}
+$("login").onsubmit=async e=>{
+ e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;$("mensaje").textContent="";
+ try{if(!/^https:\/\//.test(config.url)||config.key.startsWith("PEGA"))throw Error("Completa config.js con los datos públicos de tu proyecto Supabase.");
+ session=await api("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});
+ if(session.user?.app_metadata?.agrotrans!=="admin")throw Error("Este usuario aún no tiene acceso a Agrotrans.");
+ await load();e.target.reset();$("acceso").hidden=true;$("panel").hidden=$("salir").hidden=false;
+ }catch(err){signout();$("mensaje").textContent=err.message;}finally{b.disabled=false;}
+};
+$("salir").onclick=async()=>{try{await api("/auth/v1/logout",{method:"POST"});}catch{}finally{signout();}};
+$("recargar").onclick=()=>load().catch(e=>$("mensaje").textContent=e.message);
+const filter=$("estado");filter.innerHTML='<option value="alertas">Alertas</option><option value="todos">Todos los requisitos</option>'+states.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('');
+function render(){
+ const today=day(), query=normal($("buscar").value), type=$("tipo").value;
+ const group=rows.filter(r=>(!type||r.tipo===type)&&String(r.retirado)===$("activo").value&&normal([r.nombre,r.referencia,r.clase].join(" ")).includes(query));
+ const docs=group.flatMap(r=>r.documentos.map(d=>({r,d,s:status(d,today)})));
+ $("hoy").textContent="AGROTRANS  /  "+display(today);
+ const cards=[[0,"Vencidos","#ae5447"],[1,"Vencen hoy","#cd8045"],[2,"Por vencer","#b59b38"],[3,"Pendientes","#9876a7"]];
+ $("cards").innerHTML=cards.map(([i,label,color])=>'<button data-status="'+i+'" style="--tone:'+color+'">'+label+'<strong>'+docs.filter(x=>x.s===i).length+'</strong></button>').join('');
+ const visible=docs.filter(x=>filter.value==="todos"||(filter.value==="alertas"?x.s<=4:x.s===Number(filter.value))).sort((a,b)=>a.s-b.s||a.d.vence.localeCompare(b.d.vence)||a.r.nombre.localeCompare(b.r.nombre,"es"));
+ page=Math.min(page,Math.max(0,Math.ceil(visible.length/perPage)-1));
+ $("lista").innerHTML=visible.slice(page*perPage,(page+1)*perPage).map(({r,d,s})=>'<tr><td><button class="link" data-id="'+safe(r.id)+'">'+safe(r.nombre)+'</button></td><td>'+safe(d.nombre)+'</td><td>'+safe(display(d.vence))+'</td><td>'+tag(s)+'</td></tr>').join('')||'<tr><td colspan="4">Sin resultados para estos filtros. Selecciona «Todos los requisitos» para consultar el directorio completo.</td></tr>';
+ $("cuenta").textContent=group.length+" fichas · "+visible.length+" requisitos · Página "+(page+1)+" de "+Math.max(1,Math.ceil(visible.length/perPage));
+ $("prev").disabled=!page;$("next").disabled=(page+1)*perPage>=visible.length;
+}
+const tag=s=>'<span class="tag s'+s+'">'+states[s]+'</span>';
+for(const id of ["tipo","activo","estado","buscar"])$(id).oninput=()=>{if(id==="buscar"&&$("buscar").value)filter.value="todos";page=0;render();};
+$("cards").onclick=e=>{const b=e.target.closest("[data-status]");if(b){filter.value=b.dataset.status;page=0;render();}};
+$("prev").onclick=()=>{page--;render();};$("next").onclick=()=>{page++;render();};
+$("lista").onclick=e=>{const b=e.target.closest("[data-id]");if(b)detail(rows.find(r=>r.id===b.dataset.id));};
+function detail(r){
+ selected=r;$("nombreFicha").textContent=r.nombre;$("subtitulo").textContent=(r.tipo==="vehiculo"?"VEHÍCULO":"CONDUCTOR")+" / "+(r.retirado?"RETIRADO":"ACTIVO");
+ $("info").textContent=(r.tipo==="vehiculo"?"Placa enganchada":"Cédula")+" · "+(r.referencia||"Sin dato")+"　 |　 "+(r.clase||"Sin tipo");
+ $("detalle").innerHTML='<div class="scroll"><table><thead><tr><th>Requisito</th><th>Aviso desde</th><th>Vencimiento</th><th>Estado</th></tr></thead><tbody>'+r.documentos.map(d=>'<tr><td>'+safe(d.nombre)+(issue(d)?'<br><small class="note">Revisar fecha de origen</small>':'')+'</td><td>'+safe(display(d.aviso))+'</td><td>'+safe(display(d.vence))+'</td><td>'+tag(status(d))+'</td></tr>').join('')+'</tbody></table></div>';
+ if(!$("ficha").open)$("ficha").showModal();
+}
+$("cerrar").onclick=()=>$("ficha").close();$("imprimir").onclick=()=>window.print();
+$("whatsapp").onclick=()=>{const lines=selected.documentos.filter(d=>status(d)<=4).map(d=>d.nombre+" · "+states[status(d)]+" · "+display(d.vence));window.open("https://wa.me/?text="+encodeURIComponent(["Agrotrans | "+selected.nombre,display(day()),...lines.length?lines:["Sin alertas."]].join("\n")),"_blank","noopener,noreferrer");};
+function buildDocs(){
+ const t=fields.tipo.value;
+ $("nomlabel").htmlFor="enombre";$("reflabel").htmlFor="eref";$("nomlabel").textContent=t==="vehiculo"?"Placa":"Nombre completo";$("reflabel").textContent=t==="vehiculo"?"Placa enganchada":"Cédula";
+ const docs=editing?.documentos||catalogo[t].map(nombre=>({nombre,aviso:"",vence:""}));
+ $("campos").innerHTML=docs.map((d,i)=>{
+ const mode=editing?"original":iso(d.vence)&&(!d.aviso||iso(d.aviso))?"fecha":!d.vence&&!d.aviso?"vacio":na(d.vence)&&na(d.aviso)?"na":normal(d.vence)==="pendiente"&&normal(d.aviso)==="pendiente"?"pend":"original";
+ return '<div class="doc" data-doc="'+i+'"><strong>'+safe(d.nombre)+'</strong><section><label>Registro<select class="mode">'+[["fecha","Con fecha"],["pend","Pendiente"],["na","No aplica"],["vacio","Sin dato"],...(editing?[["original","Conservar original"]]:[])].map(([v,l])=>'<option value="'+v+'" '+(mode===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><label>Aviso desde<input type="date" class="aviso" value="'+(iso(d.aviso)?d.aviso:"")+'"></label><label>Vence el<input type="date" class="vence" value="'+(iso(d.vence)?d.vence:"")+'"></label></section>'+(editing?'<small>Original · '+safe(display(d.aviso))+' / '+safe(display(d.vence))+'</small>':'')+'</div>';
+ }).join('');
+ for(const el of $("campos").children) toggle(el);
+}
+function toggle(el){const dated=el.querySelector(".mode").value==="fecha";for(const x of el.querySelectorAll("input"))x.disabled=!dated;el.querySelector(".vence").required=dated;}
+$("campos").onchange=e=>{if(e.target.matches(".mode"))toggle(e.target.closest(".doc"));};
+function edit(r){editing=r;form.reset();fields.tipo.disabled=!!r;fields.tipo.value=r?.tipo||$("tipo").value||"vehiculo";fields.nombre.value=r?.nombre||"";fields.clase.value=r?.clase||"";fields.referencia.value=r?.referencia||"";fields.retirado.value=String(r?.retirado||false);$("editTitulo").textContent=r?"Editar ficha":"Nueva ficha";$("err").textContent="";buildDocs();$("editor").showModal();}
+fields.tipo.onchange=buildDocs;$("nuevo").onclick=()=>edit(null);$("editar").onclick=()=>edit(selected);$("cancelar").onclick=()=>$("editor").close();
+form.onsubmit=async e=>{
+ e.preventDefault();const button=form.querySelector(".primary");button.disabled=true;
+ try{const tipo=fields.tipo.value;const documentos=Array.from($("campos").children,(el,i)=>{
+ const mode=el.querySelector(".mode").value,nombre=editing?.documentos[i].nombre||catalogo[tipo][i];
+ if(mode==="original")return editing.documentos[i];
+ if(mode==="fecha"){const aviso=el.querySelector(".aviso").value,vence=el.querySelector(".vence").value;if(aviso>vence)throw Error(nombre+" · El aviso debe ser anterior o igual al vencimiento.");return {nombre,aviso,vence};}
+ const val={pend:"PENDIENTE",na:"NA",vacio:""}[mode];return {nombre,aviso:val,vence:val};
+ });
+ const nombre=fields.nombre.value.trim();if(!nombre)throw Error("Escribe la placa o el nombre.");
+ const payload={tipo,nombre:tipo==="vehiculo"?nombre.toUpperCase():nombre,referencia:fields.referencia.value.trim(),clase:fields.clase.value.trim(),retirado:fields.retirado.value==="true",documentos,revision:editing?editing.revision+1:1};
+ const path="/rest/v1/agro_fichas"+(editing?"?id=eq."+editing.id+"&revision=eq."+editing.revision:"");
+ const result=await api(path,{method:editing?"PATCH":"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(payload)});
+ if(!result.length)throw Error("Otra persona actualizó esta ficha. Cierra la edición y pulsa Actualizar antes de editar de nuevo.");
+ const saved=result[0];rows=rows.filter(r=>r.id!==saved.id).concat(saved);render();$("editor").close();detail(saved);
+ }catch(err){$("err").textContent=err.message;}finally{button.disabled=false;}
+};
