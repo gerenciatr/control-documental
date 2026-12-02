@@ -45,22 +45,29 @@ $("login").onsubmit=async e=>{
 };
 $("salir").onclick=async()=>{try{await api("/auth/v1/logout",{method:"POST"});}catch{}finally{signout();}};
 $("recargar").onclick=()=>load().catch(e=>$("mensaje").textContent=e.message);
-const filter=$("estado");filter.innerHTML='<option value="alertas">Alertas</option><option value="todos">Todos los requisitos</option>'+states.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('');
+const filter=$("estado");
+filter.innerHTML='<option value="todos">Todas las fichas</option><option value="alertas">Con alertas</option>'+states.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('');
+
 function render(){
  const today=day(), query=normal($("buscar").value), type=$("tipo").value;
- const group=rows.filter(r=>(!type||r.tipo===type)&&String(r.retirado)===$("activo").value&&normal([r.nombre,r.referencia,r.clase].join(" ")).includes(query));
- const docs=group.flatMap(r=>r.documentos.map(d=>({r,d,s:status(d,today)})));
+ const group=rows.filter(r=>(!type||r.tipo===type)&&String(r.retirado)===$("activo").value&&normal([r.nombre,r.referencia,r.clase].join(" ")).replace(/\s+/g," ").includes(query.replace(/\s+/g," ")));
+ const profiles=group.map(r=>({r, statuses:r.documentos.map(d=>status(d,today))}));
  $("hoy").textContent="AGROTRANS  /  "+display(today);
- const cards=[[0,"Vencidos","#ae5447"],[1,"Vencen hoy","#cd8045"],[2,"Por vencer","#b59b38"],[3,"Pendientes","#9876a7"]];
- $("cards").innerHTML=cards.map(([i,label,color])=>'<button data-status="'+i+'" style="--tone:'+color+'">'+label+'<strong>'+docs.filter(x=>x.s===i).length+'</strong></button>').join('');
- const visible=docs.filter(x=>filter.value==="todos"||(filter.value==="alertas"?x.s<=4:x.s===Number(filter.value))).sort((a,b)=>a.s-b.s||a.d.vence.localeCompare(b.d.vence)||a.r.nombre.localeCompare(b.r.nombre,"es"));
- page=Math.min(page,Math.max(0,Math.ceil(visible.length/perPage)-1));
- $("lista").innerHTML=visible.slice(page*perPage,(page+1)*perPage).map(({r,d,s})=>'<tr><td><button class="link" data-id="'+safe(r.id)+'">'+safe(r.nombre)+'</button></td><td>'+safe(d.nombre)+'</td><td>'+safe(display(d.vence))+'</td><td>'+tag(s)+'</td></tr>').join('')||'<tr><td colspan="4">Sin resultados para estos filtros. Selecciona «Todos los requisitos» para consultar el directorio completo.</td></tr>';
- $("cuenta").textContent=group.length+" fichas · "+visible.length+" requisitos · Página "+(page+1)+" de "+Math.max(1,Math.ceil(visible.length/perPage));
- $("prev").disabled=!page;$("next").disabled=(page+1)*perPage>=visible.length;
+ const cards=[[0,"Con vencidos","#ae5447"],[1,"Con vencimiento hoy","#cd8045"],[2,"Con próximos a vencer","#b59b38"],[3,"Con pendientes","#9876a7"]];
+ $("cards").innerHTML=cards.map(([i,label,color])=>'<button data-status="'+i+'" aria-pressed="'+(filter.value===String(i))+'" style="--tone:'+color+'">'+label+'<strong>'+profiles.filter(p=>p.statuses.includes(i)).length+'</strong></button>').join('');
+ const visible=profiles.filter(({statuses})=>filter.value==="todos"||(filter.value==="alertas"?statuses.some(s=>s<=4):statuses.includes(Number(filter.value)))).sort((a,b)=>a.r.nombre.localeCompare(b.r.nombre,"es")||a.r.id.localeCompare(b.r.id));
+ const pages=Math.max(1,Math.ceil(visible.length/perPage));
+ page=Math.min(page,pages-1);
+ $("lista").innerHTML=visible.slice(page*perPage,(page+1)*perPage).map(({r,statuses})=>{
+  const alerts=statuses.filter(s=>s<=4).length;
+  const kind=r.tipo==="vehiculo"?"Vehículo":"Conductor";
+  return '<button type="button" class="perfil" data-id="'+safe(r.id)+'"><small>'+kind+'</small><strong>'+safe(r.nombre)+'</strong><span>'+safe(r.clase||"Sin tipo")+'</span><span class="piePerfil">'+(alerts?alerts+(alerts===1?' alerta':' alertas'):'Sin alertas')+' <b>Abrir ficha →</b></span></button>';
+ }).join('')||'<p>Sin fichas para estos filtros.</p>';
+ $("cuenta").textContent=visible.length+(visible.length===1?" ficha":" fichas")+" · Página "+(page+1)+" de "+pages;
+ $("prev").disabled=!page;$("next").disabled=page+1>=pages;
 }
 const tag=s=>'<span class="tag s'+s+'">'+states[s]+'</span>';
-for(const id of ["tipo","activo","estado","buscar"])$(id).oninput=()=>{if(id==="buscar"&&$("buscar").value)filter.value="todos";page=0;render();};
+for(const id of ["tipo","activo","estado","buscar"])$(id).oninput=()=>{page=0;render();};
 $("cards").onclick=e=>{const b=e.target.closest("[data-status]");if(b){filter.value=b.dataset.status;page=0;render();}};
 $("prev").onclick=()=>{page--;render();};$("next").onclick=()=>{page++;render();};
 $("lista").onclick=e=>{const b=e.target.closest("[data-id]");if(b)detail(rows.find(r=>r.id===b.dataset.id));};
