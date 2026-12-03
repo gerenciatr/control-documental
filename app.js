@@ -1,33 +1,41 @@
 "use strict";
 const $=id=>document.getElementById(id);
-const states=["Vencido","Vence hoy","Por vencer","Pendiente","Por revisar","Vigente","No aplica","Sin dato"];
+const states=["Vencido","Vence hoy","Por vencer","Pendiente","Por revisar","Normal","No aplica","Sin dato"];
 const normal=s=>String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const day=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const iso=s=>/^\d{4}-\d{2}-\d{2}$/.test(s);
 const display=s=>iso(s)?s.split("-").reverse().join("/"):(s||"—");
 const na=s=>["na","n/a","no aplica"].includes(normal(s));
+function fechaValida(s){
+ if(!iso(s))return false;
+ const date=new Date(s+"T00:00:00Z");
+ return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===s;
+}
+function inicioAlerta(vence){
+ const [y,m,d]=vence.split("-").map(Number);
+ const limite=new Date(Date.UTC(y,m-2,0));
+ limite.setUTCDate(Math.min(d,limite.getUTCDate()));
+ return limite.toISOString().slice(0,10);
+}
 function status(d,today=day()){
- if(iso(d.vence)){
+ if(fechaValida(d.vence)){
   if(d.vence<today)return 0;
   if(d.vence===today)return 1;
-  if(d.aviso&&(!iso(d.aviso)||d.aviso>d.vence))return 4;
-  return d.aviso&&d.aviso<=today?2:5;
+  return today>=inicioAlerta(d.vence)?2:5;
  }
- if(!d.vence)return d.aviso?4:7;
- if(na(d.vence))return !d.aviso||na(d.aviso)?6:4;
+ if(!d.vence)return 7;
+ if(na(d.vence))return 6;
  return normal(d.vence)==="pendiente"?3:4;
 }
-function issue(d){
- return [d.aviso,d.vence].some(s=>s&&!iso(s)&&!na(s)&&normal(s)!=="pendiente") || (iso(d.aviso)&&iso(d.vence)&&d.aviso>d.vence);
-}
+function issue(d){return status(d)===4;}
 let session=null, rows=[],selected=null,editing=null,page=0;
 const perPage=30, form=$("formEdit"), fields=form.elements;
-function signout(){session=null;rows=[];selected=null;editing=null;$("lista").replaceChildren();$("detalle").replaceChildren();$("campos").replaceChildren();$("info").textContent="";$("nombreFicha").textContent="";for(const id of ["editor","ficha"])$(id).close();$("panel").hidden=$("salir").hidden=true;$("acceso").hidden=false;$("mensaje").textContent="";}
+function signout(){if(typeof limpiarCarga==="function")limpiarCarga();session=null;rows=[];selected=null;editing=null;$("lista").replaceChildren();$("detalle").replaceChildren();$("campos").replaceChildren();$("info").textContent="";$("nombreFicha").textContent="";for(const id of ["editor","ficha"])$(id).close();$("panel").hidden=$("salir").hidden=true;$("acceso").hidden=false;$("mensaje").textContent="";}
 async function api(path,options={}){
  const response=await fetch(config.url.replace(/\/$/,"")+path,{...options,headers:{apikey:config.key,...(session?{Authorization:"Bearer "+session.access_token}:{}),"Content-Type":"application/json",...options.headers}});
  if(response.status===401&&session){signout();throw Error("La sesión terminó. Vuelve a ingresar.");}
- if(!response.ok){if(response.status===409)throw Error("Ya existe esa placa.");throw Error(path.startsWith("/auth")?"Revisa tu correo y contraseña.":"Supabase rechazó la operación. Verifica la conexión y los permisos.");}
+ if(!response.ok){if(path.includes("/rpc/agro_")){const data=await response.json().catch(()=>({}));throw Error(data.message||"Revisa el SQL de importaciones.");}if(response.status===409)throw Error("Ya existe esa placa.");throw Error(path.startsWith("/auth")?"Revisa tu correo y contraseña.":"Supabase rechazó la operación. Verifica la conexión y los permisos.");}
  return response.status===204?null:response.json();
 }
 const comprobaciones=["Sin verificar","Cumple","No cumple","Pendiente","No aplica"];
@@ -90,7 +98,8 @@ $("lista").onclick=e=>{const b=e.target.closest("[data-id]");if(b)detail(rows.fi
 function detail(r){
  selected=r;$("nombreFicha").textContent=r.nombre;$("subtitulo").textContent=(r.tipo==="vehiculo"?"VEHÍCULO":"CONDUCTOR")+" / "+(r.retirado?"RETIRADO":"ACTIVO");
  $("info").textContent=(r.tipo==="vehiculo"?"Placa enganchada":"Cédula")+" · "+(r.referencia||"Sin dato")+"　 |　 "+(r.clase||"Sin tipo");
- $("detalle").innerHTML='<div class="scroll"><table><thead><tr><th>Requisito</th><th>Aviso desde</th><th>Vencimiento</th><th>Estado de fecha</th><th>Soporte documental</th></tr></thead><tbody>'+r.documentos.map(d=>'<tr><td>'+safe(exigencia[r.tipo][d.nombre]||d.nombre)+(issue(d)?'<br><small class="note">Revisar fecha de origen</small>':'')+'</td><td>'+safe(display(d.aviso))+'</td><td>'+safe(display(d.vence))+'</td><td>'+tag(status(d))+'</td><td>'+textoSoporte(d,r.tipo)+'</td></tr>').join('')+'</tbody></table></div><h3>Listas de referencia</h3>'+listaReferencia(r.tipo);
+ $("detalle").innerHTML='<div class="scroll"><table><thead><tr><th>Requisito</th><th>Vencimiento</th><th>Estado de fecha</th><th>Soporte documental</th></tr></thead><tbody>'+r.documentos.map(d=>'<tr><td>'+safe(exigencia[r.tipo][d.nombre]||d.nombre)+(issue(d)?'<br><small class="note">Revisar fecha de origen</small>':'')+'</td><td>'+safe(display(d.vence))+'</td><td>'+tag(status(d))+'</td><td>'+textoSoporte(d,r.tipo)+'</td></tr>').join('')+'</tbody></table></div><h3>Listas de referencia</h3>'+listaReferencia(r.tipo);
+ const ident=document.createElement("small");ident.textContent="ID de importación · "+r.id;$("info").append(document.createElement("br"),ident);
  if(!$("ficha").open)$("ficha").showModal();
 }
 function informeImprimible(r){
@@ -102,7 +111,7 @@ function informeImprimible(r){
  const filas=r.documentos.map(d=>{
   const estado=status(d,hoy);
   const nota=issue(d)?'<small>Revisar fecha de origen</small>':'';
-  return '<tr><td class="requisito">'+safe(exigencia[r.tipo][d.nombre]||d.nombre)+nota+'</td><td>'+safe(display(d.aviso))+'</td><td>'+safe(display(d.vence))+'</td><td><span class="estado e'+estado+'">'+states[estado]+'</span></td><td>'+ (textoSoporte(d,r.tipo)||'—')+'</td></tr>';
+  return '<tr><td class="requisito">'+safe(exigencia[r.tipo][d.nombre]||d.nombre)+nota+'</td><td>'+safe(display(d.vence))+'</td><td><span class="estado e'+estado+'">'+states[estado]+'</span></td><td>'+ (textoSoporte(d,r.tipo)||'—')+'</td></tr>';
  }).join("");
  return `<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${safe(titulo)} · ${safe(r.nombre)} · Agrotrans</title>
  <style>
@@ -113,7 +122,7 @@ function informeImprimible(r){
  table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:9pt}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}
  td,th{text-align:left;vertical-align:top;padding:6px;border-bottom:1px solid #c6d2cb;overflow-wrap:anywhere}
  th{font-size:8.5pt;background:#edf2ef;border-top:1px solid #9aac9f}.identidad{background:white;border:0;padding:5px 0 7px;color:#344f44}.requisito{font-weight:600}
- small{display:block;font-weight:400}.estado{font-weight:bold}.e0,.e1{color:#882f25}.e2,.e3,.e4{color:#775015}
+ small{display:block;font-weight:400}.estado{font-weight:bold}.e0{color:#882f25}.e1,.e2{color:#775015}.e5{color:#245f32}
  @media print{nav{display:none}body{margin:0;padding:0;max-width:none}article{border-top-width:2px}thead th{break-inside:avoid}}
  </style></head><body><nav><button type="button" id="papel">Imprimir o guardar PDF</button></nav><article><header>
  <span class="marca">AGROTRANS</span><span class="fecha">Fecha del informe · ${display(hoy)}</span>
@@ -121,9 +130,9 @@ function informeImprimible(r){
  <p class="datos"><b>${vehiculo?"Placa enganchada":"Cédula"}</b> · ${safe(r.referencia||"Sin dato")} &nbsp; | &nbsp; <b>${vehiculo?"Tipo de vehículo":"Categoría de licencia"}</b> · ${safe(r.clase||"Sin dato")}</p>
  <p class="datos"><b>Directorio</b> · ${r.retirado?"Retirado":"Activo"}</p></header>
  <p class="resumen"><b>${total} requisitos</b> · ${alertas} con alerta</p>
- <table><colgroup><col style="width:32%"><col style="width:14%"><col style="width:15%"><col style="width:16%"><col style="width:23%"></colgroup><thead>
- <tr><th colspan="5" class="identidad">${vehiculo?"Placa":"Conductor"} · ${safe(r.nombre)}</th></tr>
- <tr><th>Requisito</th><th>Aviso desde</th><th>Vencimiento</th><th>Estado de fecha</th><th>Soporte y observación</th></tr></thead><tbody>${filas}</tbody></table></article></body></html>`;
+ <table><colgroup><col style="width:40%"><col style="width:17%"><col style="width:18%"><col style="width:25%"></colgroup><thead>
+ <tr><th colspan="4" class="identidad">${vehiculo?"Placa":"Conductor"} · ${safe(r.nombre)}</th></tr>
+ <tr><th>Requisito</th><th>Vencimiento</th><th>Estado de fecha</th><th>Soporte y observación</th></tr></thead><tbody>${filas}</tbody></table></article></body></html>`;
 }
 function imprimirFicha(){
  if(!selected)return;
@@ -145,14 +154,40 @@ function buildDocs(){
  $("nomlabel").htmlFor="enombre";$("reflabel").htmlFor="eref";$("nomlabel").textContent=t==="vehiculo"?"Placa":"Nombre completo";$("reflabel").textContent=t==="vehiculo"?"Placa enganchada":"Cédula";
  const docs=editing?.documentos||catalogo[t].map(nombre=>({nombre,aviso:"",vence:""}));
  $("campos").innerHTML=docs.map((d,i)=>{
- const mode=editing?"original":iso(d.vence)&&(!d.aviso||iso(d.aviso))?"fecha":!d.vence&&!d.aviso?"vacio":na(d.vence)&&na(d.aviso)?"na":normal(d.vence)==="pendiente"&&normal(d.aviso)==="pendiente"?"pend":"original";
- return '<div class="doc" data-doc="'+i+'"><strong>'+safe(exigencia[t][d.nombre]||d.nombre)+'</strong><section><label>Registro<select class="mode">'+[["fecha","Con fecha"],["pend","Pendiente"],["na","No aplica"],["vacio","Sin dato"],...(editing?[["original","Conservar original"]]:[])].map(([v,l])=>'<option value="'+v+'" '+(mode===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><label>Aviso desde<input type="date" class="aviso" value="'+(iso(d.aviso)?d.aviso:"")+'"></label><label>Vence el<input type="date" class="vence" value="'+(iso(d.vence)?d.vence:"")+'"></label></section>'+(exigencia[t][d.nombre]?'<section class="soportes"><label>Soporte documental<select class="soporte">'+comprobaciones.map(v=>'<option '+(v===(d.soporte||"Sin verificar")?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label>Observación del soporte<input class="nota" value="'+safe(d.nota||"")+'"></label></section>':'')+(editing?'<small>Original · '+safe(display(d.aviso))+' / '+safe(display(d.vence))+'</small>':'')+'</div>';
+ const mode=fechaValida(d.vence)?"fecha":!d.vence?"vacio":na(d.vence)?"na":normal(d.vence)==="pendiente"?"pend":"original";
+ return '<div class="doc" data-doc="'+i+'" data-busca="'+safe(normal(d.nombre+' '+(exigencia[t][d.nombre]||'')))+'"><strong>'+safe(exigencia[t][d.nombre]||d.nombre)+'</strong><span class="estadoEdit"></span><section><label>Registro<select class="mode">'+[["fecha","Con fecha"],["pend","Pendiente"],["na","No aplica"],["vacio","Sin dato"],...(editing?[["original","Conservar original"]]:[])].map(([v,l])=>'<option value="'+v+'" '+(mode===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><label>Vence el<input type="date" class="vence" value="'+(iso(d.vence)?d.vence:"")+'"></label></section>'+(exigencia[t][d.nombre]?'<section class="soportes"><label>Soporte documental<select class="soporte">'+comprobaciones.map(v=>'<option '+(v===(d.soporte||"Sin verificar")?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label>Observación del soporte<input class="nota" value="'+safe(d.nota||"")+'"></label></section>':'')+(editing?'<small>Original · '+safe(display(d.vence))+'</small>':'')+'</div>';
  }).join('');
  for(const el of $("campos").children) toggle(el);
+ $("buscarDoc").value="";filtrarDocumentos();
 }
-function toggle(el){const dated=el.querySelector(".mode").value==="fecha";for(const x of el.querySelectorAll("input[type=date]"))x.disabled=!dated;el.querySelector(".vence").required=dated;}
-$("campos").onchange=e=>{if(e.target.matches(".mode"))toggle(e.target.closest(".doc"));};
-function edit(r){editing=r;form.reset();fields.tipo.disabled=!!r;fields.tipo.value=r?.tipo||$("tipo").value||"vehiculo";fields.nombre.value=r?.nombre||"";fields.clase.value=r?.clase||"";fields.referencia.value=r?.referencia||"";fields.retirado.value=String(r?.retirado||false);$("editTitulo").textContent=r?"Editar ficha":"Nueva ficha";$("err").textContent="";buildDocs();$("editor").showModal();}
+function valorEditado(el){
+ const modo=el.querySelector(".mode").value;
+ if(modo==="original")return editing.documentos[Number(el.dataset.doc)].vence;
+ if(modo==="fecha")return el.querySelector(".vence").value;
+ return {pend:"PENDIENTE",na:"NA",vacio:""}[modo];
+}
+function toggle(el){
+ const campo=el.querySelector(".vence"),dated=el.querySelector(".mode").value==="fecha";
+ campo.disabled=!dated;campo.required=dated;
+ const code=status({vence:valorEditado(el)});
+ el.dataset.estado=String(code);el.querySelector(".estadoEdit").innerHTML=tag(code);
+}
+function filtrarDocumentos(){
+ const palabras=normal($("buscarDoc").value).split(/\s+/).filter(Boolean);
+ let visibles=0;
+ for(const el of $("campos").children){
+  el.hidden=!palabras.every(p=>el.dataset.busca.includes(p));
+  if(!el.hidden)visibles++;
+ }
+ $("totalDocs").textContent=visibles?visibles+" de "+$("campos").children.length+" requisitos":"Sin coincidencias";
+}
+$("buscarDoc").oninput=filtrarDocumentos;
+$("buscarDoc").onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};
+$("campos").oninput=$("campos").onchange=e=>{if(e.target.matches(".mode,.vence"))toggle(e.target.closest(".doc"));};
+$("campos").addEventListener("invalid",e=>{
+ if(e.target.closest(".doc")?.hidden){$("buscarDoc").value="";filtrarDocumentos();}
+},true);
+function edit(r){editing=r;form.reset();fields.tipo.disabled=!!r;fields.tipo.value=r?.tipo||$("tipo").value||"vehiculo";fields.nombre.value=r?.nombre||"";fields.clase.value=r?.clase||"";fields.referencia.value=r?.referencia||"";fields.retirado.value=String(r?.retirado||false);$("editTitulo").textContent=r?"Editar ficha":"Nueva ficha";$("err").textContent="";buildDocs();$("editor").showModal();if(r)$("buscarDoc").focus();}
 fields.tipo.onchange=buildDocs;$("nuevo").onclick=()=>edit(null);$("editar").onclick=()=>edit(selected);$("cancelar").onclick=()=>$("editor").close();
 form.onsubmit=async e=>{
  e.preventDefault();const button=form.querySelector(".primary");button.disabled=true;
@@ -160,9 +195,10 @@ form.onsubmit=async e=>{
  const mode=el.querySelector(".mode").value,nombre=editing?.documentos[i].nombre||catalogo[tipo][i];
  const soporte=el.querySelector(".soporte");
  const datos=soporte?{soporte:soporte.value,nota:el.querySelector(".nota").value.trim()}:{};
- if(mode==="original")return {...editing.documentos[i],...datos};
- if(mode==="fecha"){const aviso=el.querySelector(".aviso").value,vence=el.querySelector(".vence").value;if(aviso>vence)throw Error(nombre+" · El aviso debe ser anterior o igual al vencimiento.");return {nombre,aviso,vence,...datos};}
- const val={pend:"PENDIENTE",na:"NA",vacio:""}[mode];return {nombre,aviso:val,vence:val,...datos};
+ const original=editing?.documentos[i];
+ const vence=valorEditado(el);
+ const same=original&&((mode==="na"&&na(original.vence))||(mode==="pend"&&normal(original.vence)==="pendiente")||original.vence===vence);
+ return {...original,nombre,vence:same?original.vence:vence,...datos};
  });
  const nombre=fields.nombre.value.trim();if(!nombre)throw Error("Escribe la placa o el nombre.");
  const payload={tipo,nombre:tipo==="vehiculo"?nombre.toUpperCase():nombre,referencia:fields.referencia.value.trim(),clase:fields.clase.value.trim(),retirado:fields.retirado.value==="true",documentos,revision:editing?editing.revision+1:1};

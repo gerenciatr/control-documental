@@ -8,3 +8,6 @@
 .piePerfil b{color:var(--green)}
 #cards button[aria-pressed=true]{outline:2px solid var(--green)}
 #detalle h3{margin:1.2em 0 .45em}#detalle details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer}.doc section.soportes{grid-template-columns:1fr 2fr;margin-top:10px}.soportes input{width:100%}@media(max-width:650px){.doc section.soportes{grid-template-columns:1fr}}
+#prevCarga .scroll{max-height:36vh;overflow:auto;margin:12px 0}#histCarga summary{cursor:pointer;padding:10px 0}#histCarga p{margin:8px 0}#resultadoCarga{font-weight:650;margin:12px 0}
+
+.buscaDocs{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid #c1d0c9;padding:8px 0;display:flex;align-items:end;gap:12px}.buscaDocs label{flex:1}.buscaDocs span{font-size:.8rem;color:#486458}.doc{border-left:5px solid #c5ceca;padding-left:12px}.doc[data-estado="0"]{border-left-color:#ad342b}.doc[data-estado="1"],.doc[data-estado="2"]{border-left-color:#d2a000}.doc[data-estado="5"]{border-left-color:#348351}.s1,.s2{background:#fff0b2;color:#715000}.s0{background:#ffe2dc;color:#84291e}.s5{background:#d9efdf;color:#205c35}.estadoEdit{display:inline-block;margin:3px 0 8px}.doc section:not(.soportes){grid-template-columns:repeat(2,minmax(0,1fr))}
