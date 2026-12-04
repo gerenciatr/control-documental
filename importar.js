@@ -134,6 +134,12 @@ async function accionCarga(fn){
  try{await fn();}catch(e){informar(e.message);}finally{ocupado=false;for(const id of ["prever","aplicar","finCarga","archivoExcel","masHist"])$(id).disabled=false;}
 }
 async function historial(){
+ try{await leerHistorial();}catch(e){
+  $("masHist").hidden=true;
+  $("histCarga").textContent="No se pudo cargar el historial. "+e.message;
+ }
+}
+async function leerHistorial(){
  const lotes=await api("/rest/v1/agro_cargas?select=id,archivo,fecha&order=fecha.desc,id.desc&limit="+(historialLimite+1));
  $("masHist").hidden=lotes.length<=historialLimite;
  $("histCarga").innerHTML=lotes.slice(0,historialLimite).map(l=>'<details data-lote="'+safe(l.id)+'"><summary>'+safe(l.archivo)+' · '+safe(new Date(l.fecha).toLocaleString("es-CO",{timeZone:"America/Bogota"}))+'</summary><div></div></details>').join("")||"<p>Aún no hay importaciones.</p>";
@@ -143,7 +149,7 @@ async function historial(){
    const cambios=await api("/rest/v1/agro_cambios?select=ficha,nombre,revertido,posterior->>tipo&lote=eq."+encodeURIComponent(el.dataset.lote)+"&order=nombre,ficha");
    const activos=cambios.filter(c=>!c.revertido);
    el.querySelector("div").innerHTML=(activos.length?'<button data-undo="">Deshacer toda la carga pendiente ('+activos.length+')</button>':'<p>Carga deshecha</p>')+cambios.map(c=>'<p>'+safe(c.nombre)+' · '+safe(c.tipo||"")+' · '+safe(c.ficha.slice(0,8))+' '+(c.revertido?"Deshecha":'<button data-undo="'+safe(c.ficha)+'">Deshacer esta ficha</button>')+'</p>').join("");
-  }catch(e){informar(e.message);}
+  }catch(e){el.querySelector("div").textContent="No se pudo leer esta carga. "+e.message;}
  };
 }
 $("histCarga").onclick=e=>{

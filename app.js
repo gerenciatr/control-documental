@@ -35,14 +35,39 @@ function signout(){if(typeof limpiarCarga==="function")limpiarCarga();session=nu
 async function api(path,options={}){
  const response=await fetch(config.url.replace(/\/$/,"")+path,{...options,headers:{apikey:config.key,...(session?{Authorization:"Bearer "+session.access_token}:{}),"Content-Type":"application/json",...options.headers}});
  if(response.status===401&&session){signout();throw Error("La sesión terminó. Vuelve a ingresar.");}
- if(!response.ok){if(path.includes("/rpc/agro_")){const data=await response.json().catch(()=>({}));throw Error(data.message||"Revisa el SQL de importaciones.");}if(response.status===409)throw Error("Ya existe esa placa.");throw Error(path.startsWith("/auth")?"Revisa tu correo y contraseña.":"Supabase rechazó la operación. Verifica la conexión y los permisos.");}
+ if(!response.ok){if(/^\/rest\/v1\/(agro_cargas|agro_cambios|rpc\/agro_)/.test(path)){
+  const data=await response.json().catch(()=>({}));const code=data.code||"HTTP "+response.status;
+  const ayuda=["PGRST205","PGRST202","42P01","42883"].includes(code)?"Ejecuta 04_importaciones.sql en el proyecto de Agrotrans. ":code==="42501"?"Revisa los permisos del módulo de importaciones en tu proyecto. ":"";
+  throw Error(ayuda+"["+code+"] "+(data.message||"No se pudo completar la consulta."));
+ }if(response.status===409)throw Error("Ya existe esa placa.");throw Error(path.startsWith("/auth")?"Revisa tu correo y contraseña.":"Supabase rechazó la operación. Verifica la conexión y los permisos.");}
  return response.status===204?null:response.json();
 }
 const comprobaciones=["Sin verificar","Cumple","No cumple","Pendiente","No aplica"];
 function completarFicha(r){
- const nombres=new Set(r.documentos.map(d=>normal(d.nombre)));
+ let docs=r.documentos;
+ if(r.tipo==="conductor"){
+  const general="EXAMEN MEDICO OCUPACIONAL";
+  const base=normal(general);
+  const ingreso=docs.find(d=>normal(d.nombre)===base+" de ingreso");
+  const anterior=docs.find(d=>normal(d.nombre)===base);
+  const quitar=new Set([base+" de ingreso",base+" periodico","carta de recomendaciones medico ocupacionales"]);
+  docs=docs.filter(d=>!quitar.has(normal(d.nombre)));
+  if(anterior||ingreso){
+   const examen={...ingreso,...anterior,nombre:general};
+   if(!anterior?.vence&&ingreso?.vence)examen.vence=ingreso.vence;
+   if(!anterior?.vence||!ingreso?.vence||anterior.vence===ingreso.vence){
+    if((!anterior?.soporte||anterior.soporte==="Sin verificar")&&ingreso?.soporte)examen.soporte=ingreso.soporte;
+    if(!anterior?.nota&&ingreso?.nota)examen.nota=ingreso.nota;
+   }else{
+    examen.soporte=anterior.soporte||"Sin verificar";
+    examen.nota=anterior.nota||"";
+   }
+   docs=anterior?docs.map(d=>d===anterior?examen:d):docs.concat(examen);
+  }
+ }
+ const nombres=new Set(docs.map(d=>normal(d.nombre)));
  const nuevos=catalogo[r.tipo].filter(n=>!nombres.has(normal(n))).map(nombre=>({nombre,aviso:"",vence:""}));
- return {...r,documentos:r.documentos.concat(nuevos)};
+ return {...r,documentos:docs.concat(nuevos)};
 }
 function faltaSoporte(d){return d.soporte==="No cumple"||d.soporte==="Pendiente";}
 function textoSoporte(d,tipo){
