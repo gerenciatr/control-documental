@@ -50,7 +50,7 @@ function completarFicha(r){
   const base=normal(general);
   const ingreso=docs.find(d=>normal(d.nombre)===base+" de ingreso");
   const anterior=docs.find(d=>normal(d.nombre)===base);
-  const quitar=new Set([base+" de ingreso",base+" periodico","carta de recomendaciones medico ocupacionales"]);
+  const quitar=new Set(["examen ocupacional de egreso",base+" de egreso",base+" de ingreso",base+" periodico","carta de recomendaciones medico ocupacionales"]);
   docs=docs.filter(d=>!quitar.has(normal(d.nombre)));
   if(anterior||ingreso){
    const examen={...ingreso,...anterior,nombre:general};
