@@ -43,9 +43,31 @@ async function api(path,options={}){
  return response.status===204?null:response.json();
 }
 const comprobaciones=["Sin verificar","Cumple","No cumple","Pendiente","No aplica"];
+const trasiego="TRASIEGO DE FLUIDOS/HIDROCARBUROS";
+function esTrasiego(nombre){
+ return [normal(trasiego),"trasiego de fluidos","trasiego de hidrocarburos"].includes(normal(nombre).replace(/\s+/g," ").replace(/\s*\/\s*/g,"/"));
+}
+function unificarTrasiego(docs){
+ const previos=docs.filter(d=>esTrasiego(d.nombre));
+ if(!previos.length)return docs;
+ const peso=d=>fechaValida(d.vence)?2:d.vence?1:0;
+ const [principal,...otros]=previos.slice().sort((a,b)=>peso(b)-peso(a)||(peso(a)===2?b.vence.localeCompare(a.vence):0));
+ const unico={...principal,nombre:trasiego};
+ const notas=new Set([principal.nota].filter(Boolean));
+ for(const d of otros){
+  const distinto=d.vence&&d.vence!==principal.vence;
+  const soporte=d.soporte&&d.soporte!=="Sin verificar";
+  if(!distinto&&soporte&&(!unico.soporte||unico.soporte==="Sin verificar"))unico.soporte=d.soporte;
+  const extra=[distinto&&display(d.vence),soporte&&(distinto||d.soporte!==unico.soporte)&&d.soporte,d.nota&&d.nota!==principal.nota&&d.nota].filter(Boolean);
+  if(extra.length)notas.add(d.nombre+" · "+extra.join(" · "));
+ }
+ if(notas.size)unico.nota=[...notas].join(" | ");
+ return docs.flatMap(d=>d===previos[0]?[unico]:esTrasiego(d.nombre)?[]:[d]);
+}
 function completarFicha(r){
  let docs=r.documentos;
  if(r.tipo==="conductor"){
+  docs=unificarTrasiego(docs);
   const general="EXAMEN MEDICO OCUPACIONAL";
   const base=normal(general);
   const ingreso=docs.find(d=>normal(d.nombre)===base+" de ingreso");

@@ -105,7 +105,8 @@ function preparar(lines,offset,base){
  if(dir){if(!["activo","retirado"].includes(clave(dir)))throw Error("Directorio inválido.");meta("retirado",clave(dir)==="retirado","Directorio");}
  if(!req&&[expiry,support,note].some(Boolean))throw Error("Selecciona el requisito.");
  if(req){
-  const d=r.documentos.find(d=>[d.nombre,exigencia[tipo][d.nombre]].some(v=>v&&clave(v)===clave(req)));
+  const requisito=tipo==="conductor"&&esTrasiego(req)?trasiego:req;
+  const d=r.documentos.find(d=>[d.nombre,exigencia[tipo][d.nombre]].some(v=>v&&clave(v)===clave(requisito)));
   if(!d)throw Error("Requisito desconocido para esta matriz: "+req);
   if(g.docs.has(d.nombre))throw Error("El requisito aparece dos veces en la misma ficha.");g.docs.add(d.nombre);
   if(expiry)set(d,"vence",fechaCarga(expiry,offset),"Vencimiento");
