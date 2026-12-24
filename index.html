@@ -1,9 +1,46 @@
-<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Agrotrans · Control de vencimientos</title><link rel="stylesheet" href="estilos.css?v=busqueda2"><script defer src="config.js"></script><script defer src="catalogo.js?v=trasiego1"></script><script defer src="app.js?v=trasiego1"></script><script defer src="importar.js?v=trasiego1"></script></head><body>
-<header><strong><i>Ａ</i> AGROTRANS</strong><span>Control documental</span><button id="salir" hidden>Salir</button></header>
-<main><section id="acceso"><div class="hero"><small>GESTIÓN DE TRANSPORTE</small><h1>Control de<br>vencimientos</h1><p>Vehículos y conductores</p></div><form id="login"><h2>Ingresar al panel</h2><label>Correo<input name="email" type="email" required autocomplete="username"></label><label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label><button class="primary">Iniciar sesión</button></form></section>
-<section id="panel" hidden><div class="heading"><div><small id="hoy"></small><h1>Control de vencimientos</h1></div><button id="cargas">Importaciones</button><button id="nuevo" class="primary">+ Nueva ficha</button></div>
-<div class="filters"><label>Matriz<select id="tipo"><option value="">Ambas matrices</option><option value="vehiculo">Vehículos</option><option value="conductor">Conductores</option></select></label><label>Directorio<select id="activo"><option value="false">Activos</option><option value="true">Retirados</option></select></label><label class="grow">Buscar<input id="buscar" type="search" placeholder="Placa, conductor, cédula o remolque"></label><button id="recargar">Actualizar</button></div>
-<div id="cards"></div><div class="heading"><h2 id="tituloTabla">Directorio de fichas</h2><label>Mostrar<select id="estado"></select></label></div><div id="lista"></div><div class="pager"><span id="cuenta"></span><button id="prev">Anterior</button><button id="next">Siguiente</button></div></section><p id="mensaje" role="status"></p></main>
-<dialog id="ficha"><div class="heading"><div><small id="subtitulo"></small><h2 id="nombreFicha"></h2></div><button id="cerrar">Cerrar</button></div><div id="info"></div><div id="detalle"></div><footer><button id="imprimir">Imprimir ficha</button><button id="whatsapp">Preparar WhatsApp</button><button id="editar" class="primary">Editar ficha</button></footer></dialog>
-<dialog id="editor"><form id="formEdit"><h2 id="editTitulo"></h2><label>Matriz<select name="tipo"><option value="vehiculo">Vehículo</option><option value="conductor">Conductor</option></select></label><label id="nomlabel"></label><input name="nombre" id="enombre" required><label id="reflabel"></label><input name="referencia" id="eref"><label>Tipo de vehículo o categoría de licencia<input name="clase"></label><label>Directorio<select name="retirado"><option value="false">Activo</option><option value="true">Retirado</option></select></label><h3>Requisitos documentales</h3><div class="buscaDocs"><label>Buscar requisito<input id="buscarDoc" type="search" placeholder="Ej. SOAT, licencia, RTM…" autocomplete="off"></label><span id="totalDocs" aria-live="polite"></span></div><div id="campos"></div><p id="err" role="alert"></p><footer><button type="button" id="cancelar">Cancelar</button><button class="primary">Guardar ficha</button></footer></form></dialog><dialog id="carga"><div class="heading"><h2>Importaciones</h2><button id="finCarga">Cerrar</button></div>
-<p><a href="Plantilla_Agrotrans.xlsx?v=trasiego1" download>Descargar plantilla Excel</a></p><label>Archivo Excel<input type="file" id="archivoExcel" accept=".xlsx"></label><p>Las celdas vacías conservan el valor actual.</p><button id="prever">Revisar archivo</button><p id="resultadoCarga" role="status"></p><div id="prevCarga"></div><button hidden id="aplicar" class="primary">Confirmar importación</button><hr><h3>Historial</h3><div id="histCarga"></div><button hidden id="masHist">Ver cargas anteriores</button></dialog></body></html>
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Servicios agotados</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#203956,#091423 80%);font:16px system-ui,sans-serif;color:#142239}
+main{position:fixed;inset:0;display:grid;place-items:center;padding:12px}
+article{position:relative;max-height:100%;overflow:auto;width:min(390px,86vw);background:#fff;border-radius:22px;padding:clamp(14px,4vh,32px) 18px;text-align:center;box-shadow:0 22px 70px #0005}
+svg{width:56px;height:56px}
+h1{font-size:clamp(20px,5vw,26px);line-height:1.2;margin:16px 0 10px}
+p{margin:0 auto 24px;color:#506079;line-height:1.5}
+button{cursor:pointer;border:0;background:#174aa5;color:white;font:inherit;font-weight:650;border-radius:12px;min-height:46px;width:140px}
+button:hover{background:#11397e}
+button:focus-visible{outline:3px solid #de8000;outline-offset:3px}
+@media(max-height:360px){svg{display:none}h1,p{margin:0 0 8px}}
+</style>
+</head>
+<body>
+<main>
+<article>
+<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="28" fill="#fff1db"/><path d="M28 14 44 41H12Z M28 24v6 M28 35v.2" fill="none" stroke="#aa5100" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<h1>Los servicios se agotaron</h1>
+<p>El acceso está suspendido temporalmente.</p>
+<button type="button">Ok</button>
+</article>
+</main>
+<script>
+const box = document.querySelector('article');
+let side = 0;
+function positionBox() {
+  const frame = box.parentElement;
+  const x = Math.max(0, (frame.clientWidth - box.offsetWidth - 24) / 2);
+  const y = Math.max(0, (frame.clientHeight - box.offsetHeight - 24) / 2);
+  box.style.transform = 'translate(' + side*x + 'px,' + side*y + 'px)';
+}
+document.querySelector('button').addEventListener('click', () => {
+  side = side === 1 ? -1 : 1;
+  positionBox();
+});
+window.addEventListener('resize', positionBox);
+</script>
+</body>
+</html>
