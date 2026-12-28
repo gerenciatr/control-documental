@@ -4,7 +4,6 @@ const catalogo = {
     "CERTIFICADO QUINTA RUEDA",
     "POLIZA RC",
     "POLIZA RCE",
-    "POLIZA TODO RIESGO/HIDROCARBUROS",
     "PRUEBA HIDROSTATICA AÑO",
     "RTM",
     "SOAT",

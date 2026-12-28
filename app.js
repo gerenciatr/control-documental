@@ -47,12 +47,17 @@ const trasiego="TRASIEGO DE FLUIDOS/HIDROCARBUROS";
 function esTrasiego(nombre){
  return [normal(trasiego),"trasiego de fluidos","trasiego de hidrocarburos"].includes(normal(nombre).replace(/\s+/g," ").replace(/\s*\/\s*/g,"/"));
 }
-function unificarTrasiego(docs){
- const previos=docs.filter(d=>esTrasiego(d.nombre));
+const polizaH="POLIZA HIDROCARBUROS";
+function esPolizaH(nombre){
+ const valor=normal(nombre).replace(/\s+/g," ").replace(/\s*\/\s*/g,"/");
+ return valor===normal(polizaH)||valor==="poliza todo riesgo/hidrocarburos";
+}
+function unificarDocumento(docs,coincide,nombre){
+ const previos=docs.filter(d=>coincide(d.nombre));
  if(!previos.length)return docs;
  const peso=d=>fechaValida(d.vence)?2:d.vence?1:0;
  const [principal,...otros]=previos.slice().sort((a,b)=>peso(b)-peso(a)||(peso(a)===2?b.vence.localeCompare(a.vence):0));
- const unico={...principal,nombre:trasiego};
+ const unico={...principal,nombre};
  const notas=new Set([principal.nota].filter(Boolean));
  for(const d of otros){
   const distinto=d.vence&&d.vence!==principal.vence;
@@ -62,12 +67,13 @@ function unificarTrasiego(docs){
   if(extra.length)notas.add(d.nombre+" · "+extra.join(" · "));
  }
  if(notas.size)unico.nota=[...notas].join(" | ");
- return docs.flatMap(d=>d===previos[0]?[unico]:esTrasiego(d.nombre)?[]:[d]);
+ return docs.flatMap(d=>d===previos[0]?[unico]:coincide(d.nombre)?[]:[d]);
 }
 function completarFicha(r){
  let docs=r.documentos;
+ if(r.tipo==="vehiculo")docs=unificarDocumento(docs,esPolizaH,polizaH);
  if(r.tipo==="conductor"){
-  docs=unificarTrasiego(docs);
+  docs=unificarDocumento(docs,esTrasiego,trasiego);
   const general="EXAMEN MEDICO OCUPACIONAL";
   const base=normal(general);
   const ingreso=docs.find(d=>normal(d.nombre)===base+" de ingreso");
